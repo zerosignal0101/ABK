@@ -1091,8 +1091,8 @@ jobs:
           ABK_TARGET: ${{ inputs.source_mode == 'custom_git' && 'custom_source' || 'gki' }}
           ABK_FEATURE_SUPP_OP: ${{ inputs.supp_op }}
           ABK_FEATURE_ZRAM_FULL_ALGO: ${{ inputs.zram_full_algo }}
-          ABK_FEATURE_USE_KPM: "false"
-          ABK_FEATURE_ENABLE_SUSFS: "false"
+          ABK_FEATURE_USE_KPM: ${{ inputs.use_kpm }}
+          ABK_FEATURE_ENABLE_SUSFS: ${{ inputs.enable_susfs }}
           ROOT_SOLUTION: ${{ inputs.ksu_variant }}
         shell: bash
         run: |
