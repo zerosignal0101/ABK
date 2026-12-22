@@ -168,8 +168,8 @@ on:
         required: false
         type: string
         default: ""
-      clean_build:
-        description: "干净构建：不编译 ABK Control 与 ABK 模块，不暴露 ABK 自定义接口"
+      disable_abk_control:
+        description: "跳过 ABK Control（不暴露 ABK 自定义内核接口），保留功能性 ABK 模块"
         required: false
         type: boolean
         default: false
@@ -554,7 +554,6 @@ jobs:
           }
 
       - name: 准备 ABK 管理器证书元数据
-        if: ${{ !inputs.clean_build }}
         shell: bash
         run: |
           set -euo pipefail
@@ -1103,7 +1102,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          python3 "$GITHUB_WORKSPACE/.github/scripts/prepare-nyasu-build.py" --root-solution "$ROOT_SOLUTION" --kernel-root "$KERNEL_ROOT" --nyasu-root "$GITHUB_WORKSPACE/nyasu-source" --worktree-root "$GITHUB_WORKSPACE/nyasu-worktrees" --modules "${NYASU_MODULES:-}" --kernel-version "$NYASU_KERNEL_VERSION" --sub-level "$NYASU_SUB_LEVEL" ${{ inputs.clean_build && '--clean-build' || '' }}
+          python3 "$GITHUB_WORKSPACE/.github/scripts/prepare-nyasu-build.py" --root-solution "$ROOT_SOLUTION" --kernel-root "$KERNEL_ROOT" --nyasu-root "$GITHUB_WORKSPACE/nyasu-source" --worktree-root "$GITHUB_WORKSPACE/nyasu-worktrees" --modules "${NYASU_MODULES:-}" --kernel-version "$NYASU_KERNEL_VERSION" --sub-level "$NYASU_SUB_LEVEL" ${{ inputs.disable_abk_control && '--disable-abk-control' || '' }}
 
       - name: 应用 Stock Config 伪装
         if: inputs.source_mode != 'custom_git'

@@ -188,7 +188,8 @@ def builtin_url(directory: Path) -> str:
     return f"https://github.com/{repo}/tree/{revision}/{directory.relative_to(CATALOG)}"
 
 
-def resolve_dependencies(packs: list[ModulePack], target: str, variant: str) -> list[ModulePack]:
+def resolve_dependencies(packs: list[ModulePack], target: str, variant: str,
+                         disable_abk_control: bool = False) -> list[ModulePack]:
     """Expand explicit roots and stage dependencies without fetching unselected repositories."""
     index = builtin_index()
     available = {}
@@ -223,6 +224,8 @@ def resolve_dependencies(packs: list[ModulePack], target: str, variant: str) -> 
             raise BuildPreparationError(f"依赖不能替换构建阶段: {chain}")
         stack.append(module_id)
         for dep in meta.items("depends"):
+            if disable_abk_control and dep == "abk_control":
+                continue
             visit(dep)
         stack.pop()
         done.add(module_id)
@@ -231,6 +234,8 @@ def resolve_dependencies(packs: list[ModulePack], target: str, variant: str) -> 
     for stage in stage_manifests(target, variant):
         stack.append(stage.module_id)
         for dep in stage.items("depends"):
+            if disable_abk_control and dep == "abk_control":
+                continue
             visit(dep)
         stack.pop()
     for pack in packs:
@@ -239,7 +244,8 @@ def resolve_dependencies(packs: list[ModulePack], target: str, variant: str) -> 
 
 
 def resolve_catalog(packs: list[ModulePack], target: str, variant: str, kernel: str | None,
-                    provider_pack: Path | None = None) -> list[Manifest]:
+                    provider_pack: Path | None = None,
+                    disable_abk_control: bool = False) -> list[Manifest]:
     """Validate before staging edits. Matrix planning defers kernel and CPU checks to each row."""
     selected = list(stage_manifests(target, variant))
     for pack in packs:
@@ -267,6 +273,8 @@ def resolve_catalog(packs: list[ModulePack], target: str, variant: str, kernel: 
         if conflicts:
             raise BuildPreparationError(f"{m.module_id}: 模块冲突 {sorted(conflicts)}")
         for dep in m.items("depends"):
+            if disable_abk_control and dep == "abk_control":
+                continue
             if dep not in by_id or by_id[dep].kind not in {"feature", "fix"}:
                 raise BuildPreparationError(f"{m.module_id}: 缺少补丁依赖 {dep}")
         for rule in m.items("abkMinVersions"):
@@ -979,25 +987,13 @@ def prepare_build(
     kernel_version: str,
     sub_level: str | None,
     worktree_root: Path,
-    clean_build: bool = False,
+    disable_abk_control: bool = False,
 ) -> None:
     if root_solution not in ROOT_SOLUTIONS:
         raise BuildPreparationError(f"不支持的 Root 方案: {root_solution}")
     urls = parse_repository_urls(modules_input)
-    if clean_build:
-        if root_solution not in PROVIDERS:
-            raise BuildPreparationError("干净构建仅支持替代 Root 方案（Official/BakaSU/SukiSU）")
-        if urls:
-            print("干净构建：忽略外部模块仓库参数")
-        provider = kernel_root / "KernelSU"
-        checkout_provider(root_solution, provider)
-        kernel_repo = find_kernel_repo(kernel_root)
-        integrate_nyasu(kernel_repo, provider)
-        print(
-            f"{root_solution} 干净构建：仅集成上游 Root 源码，"
-            "未应用 ABK Control、ABK 模块、Root 兼容补丁或任何 ABK 自定义接口"
-        )
-        return
+    if disable_abk_control and root_solution not in PROVIDERS:
+        raise BuildPreparationError("禁用 ABK Control 仅适用于替代 Root 方案（Official/BakaSU/SukiSU）")
     active_nyasu_root: Path | None = None
     if root_solution == "NyaSU":
         if nyasu_root.exists():
@@ -1029,8 +1025,9 @@ def prepare_build(
         for pack in discover_packs(repository_root, url, root_solution=root_solution)
     ]
     target = os.getenv("ABK_TARGET", "gki")
-    packs = resolve_dependencies(packs, target, root_solution)
-    catalog = resolve_catalog(packs, target, root_solution, kernel_version, provider_pack)
+    packs = resolve_dependencies(packs, target, root_solution, disable_abk_control=disable_abk_control)
+    catalog = resolve_catalog(packs, target, root_solution, kernel_version, provider_pack,
+                              disable_abk_control=disable_abk_control)
     print("构建模块:", ", ".join(f"{m.kind}/{m.module_id}" for m in catalog))
 
     if not packs and active_nyasu_root is None:
@@ -1069,6 +1066,8 @@ def prepare_build(
                         if pack.root not in (provider_pack, CONTROL_PACK)]
             prepare_control(provider, features, kernel_version, current_sublevel, worktree_root,
                             variant=root_solution, branch=metadata["rootCommit"])
+        elif disable_abk_control:
+            print(f"{root_solution}: 已按请求跳过 ABK Control（不编译 ABK 自定义内核接口），功能性模块保持启用")
         integrate_nyasu(kernel_repo, provider)
         print(f"{root_solution} 已接入 {kernel_repo}，未集成 NyaSU Root 实现")
     elif active_nyasu_root is not None:
@@ -1126,9 +1125,9 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--kernel-version", required=True, help="kernel line, for example 6.1")
     parser.add_argument("--sub-level", default="", help="exact kernel sublevel; inferred from Makefile if empty")
     parser.add_argument(
-        "--clean-build",
+        "--disable-abk-control",
         action="store_true",
-        help="only integrate the upstream root source; skip ABK Control, ABK modules and patchpacks",
+        help="skip ABK Control (no ABK custom kernel interface); keep functional ABK modules and root compatibility patches",
     )
     return parser
 
@@ -1156,7 +1155,7 @@ def main(argv: list[str] | None = None) -> int:
             kernel_version=args.kernel_version,
             sub_level=args.sub_level.strip() or None,
             worktree_root=args.worktree_root.resolve(),
-            clean_build=args.clean_build,
+            disable_abk_control=args.disable_abk_control,
         )
     except (BuildPreparationError, subprocess.CalledProcessError) as exc:
         print(str(exc), file=sys.stderr)

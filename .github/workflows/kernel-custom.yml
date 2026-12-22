@@ -205,4 +205,4 @@ jobs:
       kpm_password: ""
       nyasu_modules: ${{ inputs.nyasu_modules || '' }}
       custom_kernel_options: ${{ inputs.custom_kernel_options || '' }}
-      clean_build: true
+      disable_abk_control: true
