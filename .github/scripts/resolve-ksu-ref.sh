@@ -193,9 +193,10 @@ GITHUB_TOKEN="${GITHUB_TOKEN:-}"
 # (见 build.yml)。刷新时用一次全矩阵 dispatch 验证。
 #
 # 2026-10-05: ReSukiSU/ReSukiSU 上游改名 Baka-SU/BakaSU（同一仓库，未 fork），变体名随之
-# 改为 BakaSU；上游没有 dev 分支，故 BAKASU 的 Stable 与 Dev 同钉 main HEAD
-# 9dbce02e511ea6b6305a238b84e456f6a92e1d0b。旧 SHA 94dd3c93 在改名后的仓库里仍可达，必要时
-# 可作为回退基线。
+# 改为 BakaSU；上游没有 dev 分支，故 BAKASU 的 Stable 与 Dev 同钉一个稳定提交。
+# 2026-12-19: 钉到 BakaSU v1.0.0 发布标签 (5a0e8dd6cbfe62690d8060a3c3e98d35fe686eac)；
+# 该版本把 kernel/feature/selinux_hide.c 拆分为 feature/selinux_hide/ 目录，build.yml
+# 已同步支持拆分布局。旧 SHA 9dbce02e511e / 94dd3c93 仍可达，必要时作为回退基线。
 #
 # 2026-09-30: 按用户要求 Stable 与 Dev 均钉到各上游 main 的最新 commit（"都最新"），用一次
 # 全矩阵编译确认当前上游能否直接编过。注意：本仓 6 月的兼容 shim (.github/scripts/
@@ -204,14 +205,14 @@ GITHUB_TOKEN="${GITHUB_TOKEN:-}"
 # 把下面三行 STABLE 改回 v3.2.5=b0bc817b… 系列，并将 config/config 的 custom 改回 true。
 OFFICIAL_STABLE_REF="08a3b087e49227c8a6731c5f1114998b5e25255b"  # tiann/KernelSU main HEAD (2026-09-30)
 SUKISU_STABLE_REF="cf87e3f4ddd3f6e5464d85acf56aaa6950e70841"    # SukiSU-Ultra main HEAD (2026-09-30)
-BAKASU_STABLE_REF="9dbce02e511ea6b6305a238b84e456f6a92e1d0b"  # Baka-SU/BakaSU main HEAD (2026-10-05)
+BAKASU_STABLE_REF="5a0e8dd6cbfe62690d8060a3c3e98d35fe686eac"  # Baka-SU/BakaSU v1.0.0 (2026-12-19)
 
 # Dev = 开发层，同为静态钉版；当前与 Stable 同步钉到最新 commit（"都最新"）。
 # Baka-SU/BakaSU 没有 dev 分支（只有 main 与若干 feature 分支），故 BAKASU_DEV_REF 与
-# BAKASU_STABLE_REF 指向同一个 main HEAD；其他变体若有 dev 分支仍可各自独立钉版。
+# BAKASU_STABLE_REF 指向同一个 BakaSU v1.0.0 提交；其他变体若有 dev 分支仍可各自独立钉版。
 OFFICIAL_DEV_REF="08a3b087e49227c8a6731c5f1114998b5e25255b"
 SUKISU_DEV_REF="cf87e3f4ddd3f6e5464d85acf56aaa6950e70841"
-BAKASU_DEV_REF="9dbce02e511ea6b6305a238b84e456f6a92e1d0b"
+BAKASU_DEV_REF="5a0e8dd6cbfe62690d8060a3c3e98d35fe686eac"
 
 # Latest = 最新层，动态追踪各上游 main 的最新（有成功 build-manager/Release run 的）commit。
 # 解析逻辑见 resolve_tracking / ksu_resolve_branch_sha。

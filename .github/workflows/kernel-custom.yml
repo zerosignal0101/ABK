@@ -198,7 +198,7 @@ jobs:
       use_kpm: false
       use_rekernel: ${{ inputs.use_rekernel || false }}
       supp_op: ${{ inputs.supp_op && !(inputs.android_version == 'android17' && inputs.kernel_version == '6.18') }}
-      enable_susfs: false
+      enable_susfs: ${{ !inputs.cancel_susfs }}
       virtualization_support: ${{ inputs.virtualization_support || 'off' }}
       zram_full_algo: ${{ inputs.zram_full_algo || false }}
       zram_extra_algos: ${{ inputs.zram_extra_algos || '' }}

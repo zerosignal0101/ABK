@@ -1208,15 +1208,16 @@ jobs:
                       return text.replace(anchor, anchor + include_line, 1)
               raise SystemExit(f"{path} missing include anchor for {include_line.strip()}")
 
-          def patch_bakasu_selinux_hide(path):
+          def patch_bakasu_selinux_hide(path, split_layout=False):
               original = path.read_text()
               text = original
 
-              text = re.sub(
-                  r"(?m)^\s*(?:static\s+|__maybe_static\s+)?struct\s+selinux_state\s+fake_state\s*;",
-                  "struct selinux_state fake_state;",
-                  text,
-              )
+              if not split_layout:
+                  text = re.sub(
+                      r"(?m)^\s*(?:static\s+|__maybe_static\s+)?struct\s+selinux_state\s+fake_state\s*;",
+                      "struct selinux_state fake_state;",
+                      text,
+                  )
               text = re.sub(
                   r"(?m)^\s*(?:static\s+|__maybe_static\s+)?bool\s+ksu_selinux_hide_running\s+__read_mostly\s*=\s*false\s*;",
                   "bool ksu_selinux_hide_running __read_mostly = false;",
@@ -1299,16 +1300,19 @@ jobs:
                   print(f"Patched BakaSU selinux_hide compatibility exports: {path}")
 
               final_text = path.read_text()
-              required = (
-                  "struct selinux_state fake_state;",
+              required = [
                   "DEFINE_STATIC_KEY_FALSE(fake_status_initialize_key);",
                   "struct page *fake_status = NULL;",
                   "bool ksu_selinux_hide_enabled __read_mostly",
                   "bool ksu_selinux_hide_running __read_mostly",
                   "void initialize_fake_status(",
-                  "int security_context_to_sid_with_policy(",
-                  "int security_sid_to_context_with_policy(",
-              )
+              ]
+              if not split_layout:
+                  required.extend([
+                      "struct selinux_state fake_state;",
+                      "int security_context_to_sid_with_policy(",
+                      "int security_sid_to_context_with_policy(",
+                  ])
               missing = [marker for marker in required if marker not in final_text]
               if missing:
                   raise SystemExit(f"{path} missing BakaSU SELinux compatibility markers: {missing}")
@@ -1329,11 +1333,72 @@ jobs:
               if present:
                   raise SystemExit(f"{path} still has non-exported BakaSU SELinux symbols: {present}")
 
-              if (
+              if not split_layout and (
                   "void __nocfi security_compute_av_user_with_policy(" not in final_text
                   and "void security_compute_av_user_with_policy(" not in final_text
               ):
                   raise SystemExit(f"{path} missing exported security_compute_av_user_with_policy()")
+
+          def patch_bakasu_selinux_policy_helpers(path):
+              # Baka-SU/BakaSU split feature/selinux_hide.c into a directory on
+              # 2026-11-22. The *_with_policy helpers now live in
+              # feature/selinux_hide/selinux_hide_auto.c; keep the same global
+              # symbol contract ABK relied on for the legacy single-file layout.
+              if not path.is_file():
+                  raise SystemExit(f"missing BakaSU SELinux policy helper file: {path}")
+
+              original = path.read_text()
+              text = original
+              helpers = (
+                  (
+                      r"(?m)^\s*(?:static\s+|__maybe_static\s+)?int\s+security_context_to_sid_with_policy\s*\(",
+                      "int security_context_to_sid_with_policy(",
+                  ),
+                  (
+                      r"(?m)^\s*(?:static\s+|__maybe_static\s+)?int\s+security_sid_to_context_with_policy\s*\(",
+                      "int security_sid_to_context_with_policy(",
+                  ),
+                  (
+                      r"(?m)^\s*(?:static\s+|__maybe_static\s+)?void\s+__nocfi\s+security_compute_av_user_with_policy\s*\(",
+                      "void __nocfi security_compute_av_user_with_policy(",
+                  ),
+                  (
+                      r"(?m)^\s*(?:static\s+|__maybe_static\s+)?void\s+security_compute_av_user_with_policy\s*\(",
+                      "void security_compute_av_user_with_policy(",
+                  ),
+              )
+              for pattern, replacement in helpers:
+                  text = re.sub(pattern, replacement, text)
+
+              if text != original:
+                  path.write_text(text)
+                  print(f"Patched BakaSU SELinux policy helpers: {path}")
+
+              final_text = path.read_text()
+              required = (
+                  "int security_context_to_sid_with_policy(",
+                  "int security_sid_to_context_with_policy(",
+              )
+              missing = [marker for marker in required if marker not in final_text]
+              if missing:
+                  raise SystemExit(f"{path} missing BakaSU SELinux policy helpers: {missing}")
+              if (
+                  "void __nocfi security_compute_av_user_with_policy(" not in final_text
+                  and "void security_compute_av_user_with_policy(" not in final_text
+              ):
+                  raise SystemExit(f"{path} missing security_compute_av_user_with_policy()")
+
+              forbidden_patterns = (
+                  r"(?m)^\s*(?:static|__maybe_static)\s+int\s+security_context_to_sid_with_policy\s*\(",
+                  r"(?m)^\s*(?:static|__maybe_static)\s+int\s+security_sid_to_context_with_policy\s*\(",
+                  r"(?m)^\s*(?:static|__maybe_static)\s+void\s+(?:__nocfi\s+)?security_compute_av_user_with_policy\s*\(",
+              )
+              still_static = [
+                  pattern for pattern in forbidden_patterns
+                  if re.search(pattern, final_text)
+              ]
+              if still_static:
+                  raise SystemExit(f"{path} still has static BakaSU SELinux policy helpers")
 
           def patch_bakasu_rules(path):
               original = path.read_text()
@@ -1476,16 +1541,37 @@ jobs:
                       print("Injected missing SukiSU/BakaSU SUSFS static key definitions:", ", ".join(missing_true + missing_false))
 
               if variant == "BakaSU":
-                  selinux_hide_c = kernel_dir / "feature/selinux_hide.c"
+                  feature_dir = kernel_dir / "feature"
+                  split_dir = feature_dir / "selinux_hide"
+                  split_layout = split_dir.is_dir() and (split_dir / "selinux_hide.c").is_file()
+                  if split_layout:
+                      selinux_hide_c = split_dir / "selinux_hide.c"
+                      selinux_hide_auto_c = split_dir / "selinux_hide_auto.c"
+                  else:
+                      selinux_hide_c = feature_dir / "selinux_hide.c"
+                      selinux_hide_auto_c = None
                   rules_c = kernel_dir / "selinux/rules.c"
                   selinux_c = kernel_dir / "selinux/selinux.c"
                   if not selinux_hide_c.exists():
-                      raise SystemExit(f"{kernel_dir} missing feature/selinux_hide.c")
+                      raise SystemExit(
+                          f"{kernel_dir} missing feature/selinux_hide.c "
+                          "or feature/selinux_hide/selinux_hide.c"
+                      )
+                  if split_layout and not selinux_hide_auto_c.is_file():
+                      raise SystemExit(
+                          f"{kernel_dir} missing feature/selinux_hide/selinux_hide_auto.c"
+                      )
                   if not rules_c.exists():
                       raise SystemExit(f"{kernel_dir} missing selinux/rules.c")
                   if not selinux_c.exists():
                       raise SystemExit(f"{kernel_dir} missing selinux/selinux.c")
-                  patch_bakasu_selinux_hide(selinux_hide_c)
+                  print(
+                      "  BakaSU selinux_hide layout: "
+                      f"{'split (common/auto/susfs)' if split_layout else 'legacy single-file'}"
+                  )
+                  patch_bakasu_selinux_hide(selinux_hide_c, split_layout=split_layout)
+                  if split_layout:
+                      patch_bakasu_selinux_policy_helpers(selinux_hide_auto_c)
                   patch_bakasu_rules(rules_c)
                   patch_bakasu_selinux(selinux_c)
 
