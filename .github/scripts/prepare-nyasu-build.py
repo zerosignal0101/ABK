@@ -715,6 +715,7 @@ def reviewed_policy(pack: ModulePack):
 def apply_patchpacks(
     nyasu: Path | None, kernel: Path, packs: list[ModulePack], kernel_version: str,
     sublevel: str, worktree_root: Path, *, provider: Path | None = None, provider_pack: Path | None = None,
+    disable_abk_control: bool = False,
 ) -> list[tuple[ModulePack, list[str]]]:
     """Plan Linux and NyaSU edits together, keeping each dependency group isolated."""
     worktree_root.mkdir(parents=True, exist_ok=True)
@@ -751,6 +752,14 @@ def apply_patchpacks(
         (root / "common").symlink_to(kernel.resolve(), target_is_directory=True)
         try:
             modules = engine.discover_modules([p.root for p in packs if p.sdk_enabled])
+            if disable_abk_control:
+                modules = [
+                    engine.ModuleInfo(
+                        m.root, m.id, m.priority,
+                        tuple(dep for dep in m.depends if dep != "abk_control"),
+                    )
+                    for m in modules
+                ]
             modules.extend(engine.ModuleInfo(p.root, p.module_id, 50, ())
                            for p in packs if not p.sdk_enabled)
             cycle = engine.detect_cycle(modules)
@@ -1046,7 +1055,8 @@ def prepare_build(
     if packs and (active_nyasu_root or needs_sdk):
         applied = apply_patchpacks(active_nyasu_root, kernel_repo, packs, kernel_version,
                                    current_sublevel, worktree_root,
-                                   provider=provider, provider_pack=provider_pack)
+                                   provider=provider, provider_pack=provider_pack,
+                                   disable_abk_control=disable_abk_control)
     elif packs:
         # Plain Linux patches need no SDK checkout for rootless builds.
         prepare_module_worktrees(
