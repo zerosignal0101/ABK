@@ -173,11 +173,6 @@ on:
         required: false
         type: string
         default: ""
-      clean_build:
-        description: "干净构建：不编译 ABK Control 与 ABK 模块，不暴露 ABK 自定义接口"
-        required: false
-        type: boolean
-        default: true
 
 jobs:
   build-custom-kernel:
@@ -210,4 +205,4 @@ jobs:
       kpm_password: ""
       nyasu_modules: ${{ inputs.nyasu_modules || '' }}
       custom_kernel_options: ${{ inputs.custom_kernel_options || '' }}
-      clean_build: ${{ inputs.clean_build }}
+      clean_build: true
