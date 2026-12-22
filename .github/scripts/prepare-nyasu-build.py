@@ -979,10 +979,25 @@ def prepare_build(
     kernel_version: str,
     sub_level: str | None,
     worktree_root: Path,
+    clean_build: bool = False,
 ) -> None:
     if root_solution not in ROOT_SOLUTIONS:
         raise BuildPreparationError(f"不支持的 Root 方案: {root_solution}")
     urls = parse_repository_urls(modules_input)
+    if clean_build:
+        if root_solution not in PROVIDERS:
+            raise BuildPreparationError("干净构建仅支持替代 Root 方案（Official/BakaSU/SukiSU）")
+        if urls:
+            print("干净构建：忽略外部模块仓库参数")
+        provider = kernel_root / "KernelSU"
+        checkout_provider(root_solution, provider)
+        kernel_repo = find_kernel_repo(kernel_root)
+        integrate_nyasu(kernel_repo, provider)
+        print(
+            f"{root_solution} 干净构建：仅集成上游 Root 源码，"
+            "未应用 ABK Control、ABK 模块、Root 兼容补丁或任何 ABK 自定义接口"
+        )
+        return
     active_nyasu_root: Path | None = None
     if root_solution == "NyaSU":
         if nyasu_root.exists():
@@ -1110,6 +1125,11 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--modules", default="", help="newline-delimited module repository URLs")
     parser.add_argument("--kernel-version", required=True, help="kernel line, for example 6.1")
     parser.add_argument("--sub-level", default="", help="exact kernel sublevel; inferred from Makefile if empty")
+    parser.add_argument(
+        "--clean-build",
+        action="store_true",
+        help="only integrate the upstream root source; skip ABK Control, ABK modules and patchpacks",
+    )
     return parser
 
 
@@ -1136,6 +1156,7 @@ def main(argv: list[str] | None = None) -> int:
             kernel_version=args.kernel_version,
             sub_level=args.sub_level.strip() or None,
             worktree_root=args.worktree_root.resolve(),
+            clean_build=args.clean_build,
         )
     except (BuildPreparationError, subprocess.CalledProcessError) as exc:
         print(str(exc), file=sys.stderr)
